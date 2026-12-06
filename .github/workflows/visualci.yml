@@ -1,0 +1,38 @@
+name: VisualCI
+on: [push, pull_request]
+jobs:
+  screenshots:
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01
+      options: --ulimit core=1
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # The same build as CI's Linux, x86_64, Release, GNU job.
+      - name: Build
+        uses: ./.github/actions/build
+        with:
+          os: Linux
+          arch: x86_64
+          toolchain: GNU
+          build_preset: Release
+
+      # --rebaseline keeps each expected PNG that the render matches (within the test's fuzzy limits) and writes the
+      # render over the ones it doesn't, so the folder ends up holding what this commit draws.
+      - name: Render the screenshot tests
+        working-directory: ${{ github.workspace }}/Build/Tests/LibWeb/test-web
+        shell: bash
+        run: |
+          ../../../bin/test-web --rebaseline -j4 -f Screenshot/ || echo "test-web exited with $?"
+          cd "$GITHUB_WORKSPACE/Tests/LibWeb/Screenshot/expected"
+          mkdir -p "$GITHUB_WORKSPACE/visualci-images"
+          find . -name '*.png' | while read -r f; do cp "$f" "$GITHUB_WORKSPACE/visualci-images/$(echo "${f#./}" | sed 's#/#--#g')"; done
+          ls "$GITHUB_WORKSPACE/visualci-images" | wc -l
+          git -C "$GITHUB_WORKSPACE" status --short -- Tests/LibWeb/Screenshot || true
+
+      - uses: DocSpring/visualci/clients/github-action@v0.2.33
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: visualci-images
